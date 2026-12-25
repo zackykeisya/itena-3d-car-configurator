@@ -1,0 +1,12 @@
+# itena. — 3D Car Configurator
+
+Butuh Node.js 18+.
+
+    npm install
+    npm run dev
+
+Buka alamat yang muncul (biasanya http://localhost:5173). `npm run build` untuk produksi.
+
+- Ganti bodi dengan `.glb`: lihat komentar di `src/components/CarModel.jsx`.
+- Aturan fitment ada di `src/data/cars.js`. Angkanya ilustratif, jangan dipakai untuk membeli part sungguhan.
+- Keempat mobil memakai siluet yang sama; yang berbeda wheelbase dan batas clearance.

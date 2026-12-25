@@ -1,0 +1,57 @@
+import { useState } from 'react'
+import { ChevronDown, ChevronUp, RotateCw, ScanLine } from 'lucide-react'
+import { CARS, PAINTS, FINISHES, RIMS, WINGS } from '../data/cars.js'
+
+const chip = on => `rounded-lg border px-3 py-1.5 text-xs transition ${on ? 'border-violet-400 bg-violet-500/30 text-white' : 'border-white/10 text-white/70 hover:bg-white/10'}`
+const Group = ({ title, children }) => <div><p className="mb-1.5 text-xs text-white/50">{title}</p><div className="flex flex-wrap gap-1.5">{children}</div></div>
+
+export default function UI({ s, set }) {
+  const [open, setOpen] = useState(true)
+  const [tab, setTab] = useState('Part')
+  const picks = (title, key, list) => <Group title={title}>{list.map(v => <button key={v} className={chip(s[key] === v)} onClick={() => set(key, v)}>{v}</button>)}</Group>
+  const swatches = (title, key, map) => (
+    <Group title={`${title}: ${s[key]}`}>{Object.entries(map).map(([n, c]) => <button key={n} title={n} aria-label={n} onClick={() => set(key, n)} style={{ background: c }} className={`h-8 w-8 rounded-full border-2 ${s[key] === n ? 'border-white' : 'border-white/20'}`} />)}</Group>
+  )
+  const slider = (label, key, min, max, step, unit) => (
+    <label className="block text-xs text-white/70">
+      <span className="flex justify-between"><span>{label}</span><span>{s[key]}{unit}</span></span>
+      <input type="range" className="w-full accent-violet-400" min={min} max={max} step={step} value={s[key]} onChange={e => set(key, +e.target.value)} />
+    </label>
+  )
+  return (
+    <>
+      <header className="pointer-events-none absolute left-4 top-4 z-10 max-w-md text-white sm:left-8 sm:top-8">
+        <span className="rounded-full border border-violet-400/40 bg-violet-500/15 px-3 py-1 text-[11px] font-semibold text-violet-200">3D CAR CONFIGURATOR</span>
+        <h1 className="mt-3 text-2xl font-extrabold leading-tight sm:text-4xl">Lihat Part Terpasang Sebelum Beli.</h1>
+        <p className="mt-2 hidden text-sm text-white/60 sm:block">Preview 3D interaktif, pencocokan fitment real-time berdasarkan merk, model & tahun.</p>
+      </header>
+      <aside className="absolute bottom-16 left-4 right-4 z-10 rounded-2xl border border-white/10 bg-black/50 p-4 text-white backdrop-blur-xl sm:bottom-8 sm:left-8 sm:right-auto sm:w-80">
+        <button className="flex w-full justify-between text-sm font-semibold" onClick={() => setOpen(!open)} aria-expanded={open}>Kustomisasi {open ? <ChevronDown size={18} /> : <ChevronUp size={18} />}</button>
+        {open && (
+          <div className="mt-3 max-h-[38vh] space-y-3 overflow-y-auto sm:max-h-[48vh]">
+            <label className="block text-xs text-white/50">Merk, Model & Tahun
+              <select value={s.car} onChange={e => set('car', e.target.value)} className="mt-1 w-full rounded-lg border border-white/10 bg-zinc-900 p-2 text-sm text-white">
+                {Object.entries(CARS).map(([k, c]) => <option key={k} value={k}>{c.name}</option>)}
+              </select>
+            </label>
+            <div className="flex gap-1.5">{['Part', 'Warna', 'Fitment'].map(t => <button key={t} className={`flex-1 ${chip(tab === t)}`} onClick={() => setTab(t)}>{t}</button>)}</div>
+            {tab === 'Part' && <>
+              {picks('Velg / Rims', 'rim', RIMS)}
+              {picks('Spoiler', 'wing', WINGS)}
+              <Group title="Body Kit"><button className={chip(s.kit)} onClick={() => set('kit', !s.kit)}>Carbon Front Splitter & Side Skirts: {s.kit ? 'On' : 'Off'}</button></Group>
+            </>}
+            {tab === 'Warna' && <>{swatches('Body', 'paint', PAINTS)}{swatches('Velg', 'finish', FINISHES)}</>}
+            {tab === 'Fitment' && <>
+              {slider('Ride Height / Ceper', 'ride', -70, 20, 5, ' mm')}
+              {slider('Wheel Offset (keluar)', 'offset', -10, 45, 1, ' mm')}
+              {slider('Camber negatif', 'camber', 0, 8, .5, '°')}
+            </>}
+            <button className={`flex w-full items-center justify-center gap-2 ${chip(s.cad)}`} onClick={() => set('cad', !s.cad)}><ScanLine size={15} />Overlay Fitment (Wireframe & Dimensi)</button>
+            <button className={`flex w-full items-center justify-center gap-2 ${chip(s.spin)}`} onClick={() => set('spin', !s.spin)}><RotateCw size={15} />Putar otomatis</button>
+          </div>
+        )}
+      </aside>
+      <div className="absolute bottom-4 right-4 z-10 rounded-full bg-white px-5 py-1.5 text-lg font-black text-black sm:bottom-8 sm:right-8">itena.</div>
+    </>
+  )
+}
