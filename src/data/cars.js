@@ -10,3 +10,7 @@ export const FINISHES = { Gunmetal: '#55575f', Bronze: '#9a6a35', Silver: '#c9cc
 export const RIMS = ['Multi-Spoke', '5-Spoke Deep Dish', 'Mesh Racing']
 export const WINGS = ['Stock', 'Ducktail', 'GT Wing']
 export const fits = (c, s) => s.ride >= c.minRide && s.camber <= c.maxCamber && s.offset - s.camber * 3 <= c.maxPoke
+export const SEATS = { 'Black Alcantara': ['#17171b', .95, '#8b5cf6'], 'Crimson Red Leather': ['#8e0f1d', .45, '#ff5a67'], 'Cognac Tan Leather': ['#99552a', .48, '#f0c28a'], 'Racing Carbon Shell': ['#2a2a30', .6, '#f59e0b'] }
+export const STEERING = ['OEM Sport 3-Spoke', 'Flat-Bottom Carbon', 'Deep-Dish Racing']
+export const TRIMS = ['Gloss Carbon Fiber', 'Brushed Aluminum', 'Piano Black']
+export const AMBIENT = { Off: null, Violet: '#8b3dff', Amber: '#ff8a1f', 'Ice Blue': '#6fdcff' }

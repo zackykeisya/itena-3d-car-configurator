@@ -1,30 +1,48 @@
 import { useMemo } from 'react'
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { ContactShadows, Environment, Lightformer, MeshReflectorMaterial } from '@react-three/drei'
 import { concrete } from '../utils/textures.js'
 
-const Box = ({ s, c, ...p }) => <mesh {...p}><boxGeometry args={s} /><meshStandardMaterial color={c} metalness={.6} roughness={.55} /></mesh>
+// Ruangan: dinding di x,z = ±10. Semua prop dinding menjorok maks 1.1 m (bidang dalam ±8.9).
+// Kamera dibatasi ±8.2 / radius 8.2, jadi jarak ke prop >= 0.7 m.
+export const SAFE = { xz: 8.2, radius: 8.2, minY: .35, maxY: 4 }
 const Neon = ({ s, c, on, ...p }) => <mesh {...p}><boxGeometry args={s} /><meshStandardMaterial color="#000" emissive={c} emissiveIntensity={on ? 3.5 : 0} toneMapped={false} /></mesh>
+const COLORS = { wall: '#1b1724', panel: '#2b2637', stripe: '#8a5a14', red: '#5c1620', steel: '#8d8a99', rubber: '#0c0c0f', lamp: '#000' }
 
-function Wall({ on }) {
-  return (
-    <group>
-      <Box position={[0, 3, -.15]} s={[18, 6, .2]} c="#17141f" />
-      {Array.from({ length: 19 }, (_, i) => <Box key={i} position={[i - 9, 3, 0]} s={[.12, 6, .1]} c="#282433" />)}
-      {[-4.5, 4.5].map(x => (
-        <group key={x}>
-          <Neon on={on} position={[x, 2.6, .12]} s={[.18, .45, .08]} c="#ff8a1f" />
-          <pointLight position={[x, 2.6, .6]} color="#ff8a1f" intensity={on ? 9 : 0} distance={7} />
-        </group>
-      ))}
-      {[-2.4, -1.2, 2.6].map(x => (
-        <group key={x} position={[x, .65, .4]}>
-          <Box s={[1.1, 1.3, .6]} c="#201a2b" />
-          {[-.35, 0, .35].map(y => <Box key={y} position={[0, y, .31]} s={[.9, .04, .03]} c="#8b8698" />)}
-        </group>
-      ))}
-    </group>
-  )
+function buildWalls() {
+  const parts = Object.fromEntries(Object.keys(COLORS).map(k => [k, []]))
+  const walls = [[0, 0, -10], [Math.PI / 2, -10, 0], [-Math.PI / 2, 10, 0], [Math.PI, 0, 10]]
+  for (const [ry, wx, wz] of walls) {
+    const m = new THREE.Matrix4().makeRotationY(ry).setPosition(wx, 0, wz)
+    const add = (k, g, x, y, z) => parts[k].push(g.translate(x, y, z).applyMatrix4(m))
+    const box = (k, x, y, z, w, h, d) => add(k, new THREE.BoxGeometry(w, h, d), x, y, z)
+    box('wall', 0, 3, -.1, 20, 6, .2)
+    for (let x = -9; x <= 9; x += 1.5) box('panel', x, 3, .04, .09, 6, .08)
+    box('stripe', 0, 1.9, .03, 20, .14, .04)
+    for (const x of [-6.6, 2.2]) { // lemari perkakas berlaci
+      box('red', x, .75, .45, 1.7, 1.3, .7); box('steel', x, 1.43, .45, 1.78, .06, .76)
+      for (let y = .3; y < 1.3; y += .22) box('steel', x, y, .81, 1.45, .035, .03)
+    }
+    box('panel', -2.2, 2.7, .09, 3.2, 1.5, .08) // pegboard + kunci
+    for (let i = 0; i < 11; i++) { const x = -3.5 + i * .26, h = .45 + (i % 4) * .12; box('steel', x, 2.7, .17, .045, h, .03); add('steel', new THREE.TorusGeometry(.065, .022, 6, 12, 4.8), x, 2.7 + h / 2, .17) }
+    for (const x of [4.6, 7]) { box('stripe', x, 1.6, .55, .22, 3.2, .26); box('rubber', x, .8, .85, .14, .12, .5); box('steel', x, 1.7, .7, .08, 3, .05) } // tiang lift
+    for (let i = 0; i < 4; i++) add('rubber', new THREE.TorusGeometry(.34, .14, 10, 24).rotateX(Math.PI / 2), -4.5, .14 + i * .28, .55)
+    for (const x of [-.6, .2]) { add('red', new THREE.ConeGeometry(.24, .4, 4), x, .2, .6); box('steel', x, .5, .6, .08, .28, .08) } // jack stand
+    for (const x of [-8, -4.6, .6, 8.4]) box('lamp', x, 2.8, .14, .16, .5, .1)
+  }
+  return Object.fromEntries(Object.entries(parts).map(([k, list]) => {
+    const g = mergeGeometries(list.map(x => x.index ? x.toNonIndexed() : x)); list.forEach(x => x.dispose()); return [k, g]
+  }))
+}
+let walls
+function Walls({ on }) {
+  walls ??= buildWalls() // digabung jadi satu draw call per warna
+  return Object.entries(walls).map(([k, g]) => (
+    <mesh key={k} geometry={g} dispose={null}>
+      <meshStandardMaterial color={COLORS[k]} metalness={.45} roughness={.6} emissive={k === 'lamp' ? '#ff8a1f' : '#000'} emissiveIntensity={on ? 3 : 0} toneMapped={k !== 'lamp'} />
+    </mesh>
+  ))
 }
 
 const GLOW = { Violet: '#8b3dff', Amber: '#ff8a1f' }
@@ -35,7 +53,7 @@ export default function Garage({ lights, ultra, shadowKey }) {
   return (
     <>
       <color attach="background" args={['#0d0a14']} />
-      <fog attach="fog" args={['#0d0a14', 12, 28]} />
+      <fog attach="fog" args={['#0d0a14', 14, 34]} />
       <ambientLight intensity={shop ? .3 : .08} />
       <spotLight position={[3, 6, 4]} intensity={shop ? 60 : 8} angle={.6} penumbra={1} />
       <pointLight position={[-4, 3, 2]} color="#8b5cf6" intensity={shop ? 25 : 0} />
@@ -43,9 +61,9 @@ export default function Garage({ lights, ultra, shadowKey }) {
       <spotLight position={[2.3, .6, 0]} target={beam} color="#dbe7ff" angle={.6} penumbra={.6} intensity={head === 'High Beam' ? 60 : 0} />
       <pointLight position={[0, .12, 0]} color={GLOW[glow] || '#000'} intensity={GLOW[glow] ? 6 : 0} distance={3.5} />
       {GLOW[glow] && [-.7, .7].map(z => <Neon on key={z} position={[0, .2, z]} s={[1.7, .02, .03]} c={GLOW[glow]} />)}
-      <group position-z={-6}><Wall on={shop} /></group>
-      <group position-x={-8} rotation-y={Math.PI / 2}><Wall on={shop} /></group>
-      {[-4, -2, 0].map(z => <Neon on={shop} key={z} position={[0, 4.3, z]} s={[7, .06, .06]} c="#8b3dff" />)}
+      <Walls on={shop} />
+      {[-9.85, 9.85].map(z => <pointLight key={z} position={[0, 3, z * .85]} color="#ff8a1f" intensity={shop ? 22 : 0} distance={10} />)}
+      {[-4.5, -1.5, 1.5].map((z, i) => <Neon on={shop} key={z} position={[i % 2 ? 1 : -1, 4.6, z]} rotation-y={i % 2 ? -.35 : .35} s={[6, .06, .06]} c="#8b3dff" />)}
       <mesh rotation-x={-Math.PI / 2} position-y={-.005}>
         <planeGeometry args={[40, 40]} />
         {ultra

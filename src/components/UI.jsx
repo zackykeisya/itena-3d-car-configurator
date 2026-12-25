@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { ChevronDown, ChevronUp, RotateCw, ScanLine } from 'lucide-react'
-import { CARS, PAINTS, FINISHES, RIMS, WINGS } from '../data/cars.js'
+import { CARS, PAINTS, FINISHES, RIMS, WINGS, SEATS, STEERING, TRIMS, AMBIENT } from '../data/cars.js'
 
 const chip = on => `rounded-lg border px-3 py-1.5 text-xs transition ${on ? 'border-violet-400 bg-violet-500/30 text-white' : 'border-white/10 text-white/70 hover:bg-white/10'}`
 const Group = ({ title, children }) => <div><p className="mb-1.5 text-xs text-white/50">{title}</p><div className="flex flex-wrap gap-1.5">{children}</div></div>
 
-export default function UI({ s, set, back }) {
+export default function UI({ s, set, back, glb }) {
   const [open, setOpen] = useState(true)
-  const [tab, setTab] = useState('Part')
+  const tab = s.tab, setTab = t => set('tab', t)
   const picks = (title, key, list) => <Group title={title}>{list.map(v => <button key={v} className={chip(s[key] === v)} onClick={() => set(key, v)}>{v}</button>)}</Group>
   const swatches = (title, key, map) => (
     <Group title={`${title}: ${s[key]}`}>{Object.entries(map).map(([n, c]) => <button key={n} title={n} aria-label={n} onClick={() => set(key, n)} style={{ background: c }} className={`h-8 w-8 rounded-full border-2 ${s[key] === n ? 'border-white' : 'border-white/20'}`} />)}</Group>
@@ -30,7 +30,7 @@ export default function UI({ s, set, back }) {
                 {Object.entries(CARS).map(([k, c]) => <option key={k} value={k}>{c.name}</option>)}
               </select>
             </label>
-            <div className="flex gap-1.5">{['Part', 'Warna', 'Fitment'].map(t => <button key={t} className={`flex-1 ${chip(tab === t)}`} onClick={() => setTab(t)}>{t}</button>)}</div>
+            <div className="flex gap-1.5">{['Part', 'Warna', 'Fitment', 'Interior'].map(t => <button key={t} className={`flex-1 ${chip(tab === t)}`} onClick={() => setTab(t)}>{t}</button>)}</div>
             {tab === 'Part' && <>
               {picks('Velg / Rims', 'rim', RIMS)}
               {picks('Spoiler', 'wing', WINGS)}
@@ -42,6 +42,16 @@ export default function UI({ s, set, back }) {
               {slider('Wheel Offset (keluar)', 'offset', -10, 45, 1, ' mm')}
               {slider('Camber negatif', 'camber', 0, 8, .5, '°')}
             </>}
+            {tab === 'Interior' && <>
+              {[['Warna & Material Jok', 'seat', Object.keys(SEATS)], ['Model Setir', 'steering', STEERING], ['Trim Dashboard & Konsol', 'trim', TRIMS], ['Ambient Light Kabin', 'ambient', Object.keys(AMBIENT)]].map(([title, k, list]) => (
+                <Group key={k} title={title}>{list.map(v => <button key={v} className={chip(s.interior[k] === v)} onClick={() => set('interior', { ...s.interior, [k]: v })}>{v}</button>)}</Group>
+              ))}
+            </>}
+            {!glb && <Group title="Pintu">
+              <button className={chip(s.doors.left)} onClick={() => set('doors', { ...s.doors, left: !s.doors.left })}>Buka Pintu Kiri</button>
+              <button className={chip(s.doors.right)} onClick={() => set('doors', { ...s.doors, right: !s.doors.right })}>Buka Pintu Kanan</button>
+              <button className={chip(false)} onClick={() => set('doors', { left: false, right: false })}>Tutup Semua</button>
+            </Group>}
             <button className={`flex w-full items-center justify-center gap-2 ${chip(s.cad)}`} onClick={() => set('cad', !s.cad)}><ScanLine size={15} />Overlay Fitment (Wireframe & Dimensi)</button>
             <button className={`flex w-full items-center justify-center gap-2 ${chip(s.spin)}`} onClick={() => set('spin', !s.spin)}><RotateCw size={15} />Putar otomatis</button>
           </div>

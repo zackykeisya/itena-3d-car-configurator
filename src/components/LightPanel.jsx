@@ -16,8 +16,8 @@ function Lever({ label, value, options, onChange }) {
 const onOff = [[false, 'OFF'], [true, 'ON']]
 const list = a => a.map(v => [v, v])
 
-export default function LightPanel({ s, set }) {
-  const [open, setOpen] = useState(() => window.innerWidth >= 1000)
+export default function LightPanel({ s, set, compact }) {
+  const [open, setOpen] = useState(() => !compact && window.innerWidth >= 1000)
   const L = s.lights, light = k => v => set('lights', { ...L, [k]: v })
   return (
     <section className="absolute right-4 top-4 z-10 rounded-xl border-2 border-zinc-700 bg-zinc-900/90 p-3 text-white">

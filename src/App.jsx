@@ -14,7 +14,7 @@ import UI from './components/UI.jsx'
 import { CARS, PAINTS, FINISHES, fits } from './data/cars.js'
 
 const FITMENT = { ride: -20, offset: 5, camber: 1.5 } // selalu "Cocok" di landing
-const START = { car: 'supra', paint: 'Gunmetal Purple', finish: 'Gunmetal', rim: 'Multi-Spoke', wing: 'GT Wing', kit: true, ...FITMENT, cad: true, spin: false, ultra: false, lights: { shop: true, head: 'DRL', tail: true, glow: 'OFF' } }
+const START = { car: 'supra', paint: 'Gunmetal Purple', finish: 'Gunmetal', rim: 'Multi-Spoke', wing: 'GT Wing', kit: true, ...FITMENT, cad: true, spin: false, ultra: false, lights: { shop: true, head: 'DRL', tail: true, glow: 'OFF' }, tab: 'Part', doors: { left: false, right: false }, interior: { seat: 'Black Alcantara', steering: 'OEM Sport 3-Spoke', trim: 'Gloss Carbon Fiber', ambient: 'Violet' } }
 
 // frameloop "demand": minta beberapa frame setiap kali state berubah
 function Redraw({ state }) {
@@ -29,23 +29,26 @@ export default function App() {
   const [glb, setGlb] = useState(false)
   const controls = useRef()
   const set = useCallback((k, v) => setS(p => ({ ...p, [k]: v })), [])
-  const back = () => { setS(p => ({ ...p, ...FITMENT, cad: true, spin: false })); setDemo(false) }
+  const [inside, setInside] = useState(false)
+  const back = () => { setS(p => ({ ...p, ...FITMENT, cad: true, spin: false, tab: 'Part', doors: START.doors })); setInside(false); setDemo(false) }
+  const enter = () => { setInside(true); setS(p => ({ ...p, tab: 'Interior', spin: false })) }
+  const open = s.doors.left || s.doors.right
   const car = CARS[s.car], track = .83 + s.offset / 500
   return (
     <main className="relative h-full w-full">
-      <Canvas dpr={[1, 1.5]} gl={{ antialias: true, powerPreference: 'high-performance' }} frameloop={demo && s.spin ? 'always' : 'demand'} camera={{ position: [6, 2.2, 6.5], fov: 38 }}>
+      <Canvas dpr={[1, 1.5]} gl={{ antialias: true, powerPreference: 'high-performance' }} frameloop={demo && s.spin && !inside ? 'always' : 'demand'} camera={{ position: [6, 2.2, 6.5], fov: 38, near: .05 }}>
         <Garage lights={s.lights} ultra={s.ultra} shadowKey={`${s.car}-${s.kit}-${s.wing}-${glb}`} />
         <group scale-x={glb ? 1 : car.wb / 2.6} position-y={s.ride / 800}>
-          <CarModel onGlb={setGlb} paint={PAINTS[s.paint]} wing={s.wing} kit={s.kit} head={s.lights.head} tail={s.lights.tail} />
+          <CarModel id={s.car} onGlb={setGlb} doors={s.doors} interior={s.interior} lit={open || inside} paint={PAINTS[s.paint]} wing={s.wing} kit={s.kit} head={s.lights.head} tail={s.lights.tail} />
         </group>
         {!glb && [-1, 1].map(end => [-1, 1].map(side => (
           <group key={`${end}${side}`} position={[end * car.wb / 2, .36, side * track]} rotation-x={-side * s.camber * Math.PI / 180}>
             <group rotation-y={side < 0 ? Math.PI : 0}><Wheel style={s.rim} color={FINISHES[s.finish]} /></group>
           </group>
         )))}
-        {s.cad && <FitmentOverlay car={car} s={s} ok={fits(car, s)} track={track} />}
-        <OrbitControls ref={controls} makeDefault enableDamping enablePan={false} target={[0, .7, 0]} minDistance={4.5} maxDistance={14} maxPolarAngle={1.5} autoRotate={demo && s.spin} autoRotateSpeed={.6} />
-        <CameraRig demo={demo} controls={controls} />
+        {s.cad && !inside && <FitmentOverlay car={car} s={s} ok={fits(car, s)} track={track} />}
+        <OrbitControls ref={controls} makeDefault enableDamping enablePan={false} target={[0, .7, 0]} autoRotate={demo && s.spin && !inside} autoRotateSpeed={.6} />
+        <CameraRig demo={demo} inside={inside} controls={controls} scaleX={car.wb / 2.6} lift={s.ride / 800} />
         <Redraw state={s} />
         {s.ultra && (
           <EffectComposer multisampling={0}>
@@ -55,7 +58,8 @@ export default function App() {
           </EffectComposer>
         )}
       </Canvas>
-      {demo ? <><UI s={s} set={set} back={back} /><LightPanel s={s} set={set} /></> : <Landing start={() => setDemo(true)} />}
+      {demo ? <><UI s={s} set={set} back={back} glb={glb} />
+        {(inside || (open && !glb)) && <button onClick={inside ? () => setInside(false) : enter} className="absolute left-1/2 top-16 z-20 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/30 bg-white/10 px-5 py-2.5 text-sm font-bold text-white shadow-xl backdrop-blur-xl sm:top-5">{inside ? 'Keluar ke Eksterior' : 'Lihat Interior'}</button>}<LightPanel key={String(inside)} compact={inside} s={s} set={set} /></> : <Landing start={() => setDemo(true)} />}
     </main>
   )
 }
