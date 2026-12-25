@@ -5,7 +5,7 @@ import { CARS, PAINTS, FINISHES, RIMS, WINGS } from '../data/cars.js'
 const chip = on => `rounded-lg border px-3 py-1.5 text-xs transition ${on ? 'border-violet-400 bg-violet-500/30 text-white' : 'border-white/10 text-white/70 hover:bg-white/10'}`
 const Group = ({ title, children }) => <div><p className="mb-1.5 text-xs text-white/50">{title}</p><div className="flex flex-wrap gap-1.5">{children}</div></div>
 
-export default function UI({ s, set }) {
+export default function UI({ s, set, back }) {
   const [open, setOpen] = useState(true)
   const [tab, setTab] = useState('Part')
   const picks = (title, key, list) => <Group title={title}>{list.map(v => <button key={v} className={chip(s[key] === v)} onClick={() => set(key, v)}>{v}</button>)}</Group>
@@ -20,11 +20,7 @@ export default function UI({ s, set }) {
   )
   return (
     <>
-      <header className="pointer-events-none absolute left-4 top-4 z-10 max-w-md text-white sm:left-8 sm:top-8">
-        <span className="rounded-full border border-violet-400/40 bg-violet-500/15 px-3 py-1 text-[11px] font-semibold text-violet-200">3D CAR CONFIGURATOR</span>
-        <h1 className="mt-3 text-2xl font-extrabold leading-tight sm:text-4xl">Lihat Part Terpasang Sebelum Beli.</h1>
-        <p className="mt-2 hidden text-sm text-white/60 sm:block">Preview 3D interaktif, pencocokan fitment real-time berdasarkan merk, model & tahun.</p>
-      </header>
+      <button onClick={back} className="absolute left-4 top-4 z-10 rounded-full border border-white/20 bg-black/60 px-4 py-2 text-sm text-white">Kembali ke Landing</button>
       <aside className="absolute bottom-16 left-4 right-4 z-10 rounded-2xl border border-white/10 bg-black/50 p-4 text-white backdrop-blur-xl sm:bottom-8 sm:left-8 sm:right-auto sm:w-80">
         <button className="flex w-full justify-between text-sm font-semibold" onClick={() => setOpen(!open)} aria-expanded={open}>Kustomisasi {open ? <ChevronDown size={18} /> : <ChevronUp size={18} />}</button>
         {open && (

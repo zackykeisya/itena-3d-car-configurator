@@ -1,92 +1,107 @@
-import { useMemo } from 'react'
+import { memo, useEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { carbonMap, carbonBump } from '../utils/textures.js'
 
-// Ekstrusi profil samping, lalu lebar dipahat per-vertex lewat taper(x, y)
-function sculpt(shape, depth, bevel, taper = () => 1) {
-  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 6, curveSegments: 32 })
-  g.translate(0, 0, -depth / 2)
-  const p = g.attributes.position
-  for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) * taper(p.getX(i), p.getY(i)))
-  g.computeVertexNormals()
+const V = (x, y, z) => new THREE.Vector3(x, y, z)
+// stasiun: [x, atas, setengahLebar, bawah] dihaluskan dengan Catmull-Rom
+function profile(st) {
+  const a = new THREE.CatmullRomCurve3(st.map(s => V(s[0], s[1], s[2])), false, 'centripetal').getPoints(240)
+  const b = new THREE.CatmullRomCurve3(st.map(s => V(s[0], s[3], 0)), false, 'centripetal').getPoints(240)
+  const look = (p, x, k) => { let i = 1; while (i < p.length - 1 && p[i].x < x) i++; const t = THREE.MathUtils.clamp((x - p[i - 1].x) / (p[i].x - p[i - 1].x || 1), 0, 1); return THREE.MathUtils.lerp(p[i - 1][k], p[i][k], t) }
+  return x => ({ top: look(a, x, 'y'), w: look(a, x, 'z'), bot: look(b, x, 'y') })
+}
+const body = profile([[-2.25, .92, .74, .42], [-2.1, .99, .84, .32], [-1.5, .98, .9, .25], [-.7, .93, .85, .23], [0, .92, .84, .23], [.8, .93, .86, .23], [1.35, .9, .9, .25], [1.95, .74, .84, .26], [2.25, .62, .68, .32]])
+const cabin = profile([[-1.65, .97, .66, .84], [-1.1, 1.18, .68, .84], [-.4, 1.35, .7, .84], [.15, 1.3, .71, .84], [.6, 1.1, .73, .84], [1, .9, .74, .84]])
+const arch = x => Math.max(...[-1.3, 1.3].map(c => Math.abs(x - c) < .45 ? .36 + Math.sqrt(.2025 - (x - c) ** 2) : 0))
+const flare = x => .07 * (Math.exp(-(((x - 1.3) / .4) ** 2)) + Math.exp(-(((x + 1.3) / .4) ** 2)))
+const sideW = x => body(x).w + flare(x)
+
+function loft(x0, x1, section, nx = 150, nr = 48) {
+  const pos = [], idx = []
+  for (let i = 0; i <= nx; i++) {
+    const x = x0 + (x1 - x0) * i / nx, { top, bot, w, tumble } = section(x)
+    for (let j = 0; j < nr; j++) {
+      const a = j / nr * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), e = s > 0 ? .5 : .28
+      const u = Math.sign(s) * Math.abs(s) ** e
+      pos.push(x, (top + bot) / 2 + u * (top - bot) / 2, w * Math.sign(c) * Math.abs(c) ** .3 * (1 - tumble * Math.max(0, u) ** 2))
+    }
+  }
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nr; j++) {
+    const a = i * nr + j, b = a + nr, c = i * nr + (j + 1) % nr, d = c + nr
+    idx.push(a, b, c, b, d, c)
+  }
+  // tutup depan & belakang dengan vertex terpisah agar normalnya tajam
+  for (const [ring, front] of [[0, false], [nx, true]]) {
+    const start = pos.length / 3
+    let cy = 0
+    for (let j = 0; j < nr; j++) { const k = (ring * nr + j) * 3; pos.push(pos[k], pos[k + 1], pos[k + 2]); cy += pos[k + 1] / nr }
+    pos.push(pos[ring * nr * 3], cy, 0)
+    for (let j = 0; j < nr; j++) { const p = start + j, q = start + (j + 1) % nr; idx.push(...(front ? [start + nr, q, p] : [start + nr, p, q])) }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals()
   return g
 }
-function bodyShape() {
-  const s = new THREE.Shape()
-  s.moveTo(-2.2, .36); s.lineTo(-1.78, .27)
-  s.absarc(-1.3, .36, .45, Math.PI, 0, true)
-  s.lineTo(-.85, .23); s.lineTo(.85, .23); s.lineTo(.85, .36)
-  s.absarc(1.3, .36, .45, Math.PI, 0, true)
-  s.lineTo(1.8, .25); s.lineTo(2.17, .27)
-  s.quadraticCurveTo(2.27, .42, 2.19, .57)
-  s.bezierCurveTo(2, .76, 1.5, .93, .75, .93)
-  s.lineTo(-1.5, .94); s.lineTo(-2.17, .97)
-  s.quadraticCurveTo(-2.27, .7, -2.2, .36)
-  return s
-}
-const glassShape = () => {
-  const s = new THREE.Shape()
-  s.moveTo(.9, .9); s.bezierCurveTo(.45, 1.15, .2, 1.32, -.25, 1.33)
-  s.bezierCurveTo(-.7, 1.34, -1.1, 1.14, -1.6, .92)
-  return s
-}
-const roofShape = () => {
-  const s = new THREE.Shape()
-  s.moveTo(.1, 1.27); s.quadraticCurveTo(-.3, 1.385, -.8, 1.27); s.quadraticCurveTo(-.3, 1.33, .1, 1.27)
-  return s
-}
-const flare = new THREE.Shape().absarc(0, 0, .52, 0, Math.PI).absarc(0, 0, .44, Math.PI, 0, true)
-const intake = new THREE.Shape().moveTo(-.75, .45).lineTo(-.45, .72).quadraticCurveTo(-.55, .5, -.3, .42).lineTo(-.75, .45)
-const duck = new THREE.Shape().moveTo(-1.8, .93).quadraticCurveTo(-2.05, .98, -2.3, 1.12).lineTo(-2.18, .93).lineTo(-1.8, .93)
-const foil = new THREE.Shape().moveTo(.19, 0).quadraticCurveTo(.02, .07, -.19, .035).quadraticCurveTo(0, -.015, .19, 0)
+const tube = (pts, r) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, r, 8)
+const wing = new THREE.Shape().moveTo(.19, 0).quadraticCurveTo(.02, .07, -.19, .035).quadraticCurveTo(0, -.015, .19, 0)
+const duck = new THREE.Shape().moveTo(-1.8, .95).quadraticCurveTo(-2.05, 1, -2.32, 1.14).lineTo(-2.2, .95).lineTo(-1.8, .95)
 
-const Carbon = () => <meshPhysicalMaterial map={carbonMap} bumpMap={carbonBump} roughnessMap={carbonBump} bumpScale={.4} roughness={.5} metalness={.4} clearcoat={1} />
-const Glow = ({ c, i = 4 }) => <meshStandardMaterial color="#000" emissive={c} emissiveIntensity={i} toneMapped={false} />
+const Carbon = () => <meshPhysicalMaterial map={carbonMap} bumpMap={carbonBump} bumpScale={.4} roughness={.4} metalness={.4} clearcoat={1} />
 const Dark = () => <meshStandardMaterial color="#08080a" roughness={.45} metalness={.5} />
-const Box = ({ s, children, ...p }) => <mesh {...p} castShadow><boxGeometry args={s} />{children}</mesh>
+const Glow = ({ c, i }) => <meshStandardMaterial color="#15151a" emissive={c} emissiveIntensity={i} toneMapped={false} />
+const Box = ({ s, children, ...p }) => <mesh {...p}><boxGeometry args={s} />{children}</mesh>
 
-export default function ProceduralCar({ paint, wing, kit }) {
-  const geo = useMemo(() => ({
-    body: sculpt(bodyShape(), 1.6, .12, x => 1 - .2 * Math.max(0, Math.abs(x) - 1.4)),
-    glass: sculpt(glassShape(), 1.4, .05, (x, y) => 1 - (y - .9) * .5),
-    roof: sculpt(roofShape(), 1.16, .02, (x, y) => 1 - (y - 1.27) * .5),
-  }), [])
-  const paintMat = useMemo(() => new THREE.MeshPhysicalMaterial({ metalness: .85, roughness: .18, clearcoat: 1, clearcoatRoughness: .05 }), [])
+function ProceduralCar({ paint, wing: spoiler, kit, head, tail }) {
+  const geo = useMemo(() => {
+    const g = {
+      body: loft(-2.25, 2.25, x => { const p = body(x); return { ...p, bot: Math.max(p.bot, arch(x)), w: sideW(x), tumble: .13 } }),
+      glass: loft(-1.65, 1, x => ({ ...cabin(x), tumble: .3 }), 70),
+      roof: loft(-.85, .2, x => { const p = cabin(x), t = Math.sin((x + .85) / 1.05 * Math.PI); return { top: p.top + .014, bot: p.top - .07, w: p.w * (.66 + .12 * t), tumble: .1 } }, 30),
+    }
+    for (const z of [-1, 1]) {
+      g['rail' + z] = tube([-1.55, -1.1, -.6, -.1, .4, .95].map(x => { const p = cabin(x); return V(x, p.top - .045, z * p.w * .76) }), .022)
+      for (const c of [-1.3, 1.3]) g[`lip${c}${z}`] = tube(Array.from({ length: 13 }, (_, i) => { const a = i / 12 * Math.PI, x = c + Math.cos(a) * .46; return V(x, .36 + Math.sin(a) * .46, z * (sideW(x) - .008)) }), .026)
+    }
+    return g
+  }, [])
+  const paintMat = useMemo(() => new THREE.MeshPhysicalMaterial({ metalness: .65, roughness: .22, clearcoat: 1, clearcoatRoughness: .05 }), [])
   paintMat.color.set(paint)
+  useEffect(() => () => { Object.values(geo).forEach(g => g.dispose()); paintMat.dispose() }, [geo, paintMat])
+  const drl = head === 'OFF' ? 0 : head === 'DRL' ? 3 : 5
   return (
     <group>
-      <mesh geometry={geo.body} material={paintMat} castShadow />
-      <mesh geometry={geo.glass}><meshPhysicalMaterial color="#0a0c18" metalness={.6} roughness={.04} clearcoat={1} /></mesh>
+      <mesh geometry={geo.body} material={paintMat} />
+      <mesh geometry={geo.glass}><meshPhysicalMaterial color="#070a14" metalness={.7} roughness={.05} clearcoat={1} /></mesh>
       <mesh geometry={geo.roof} material={paintMat} />
-      <Box position={[0, .5, 0]} s={[3.4, .36, 1.1]}><Dark /></Box>
+      {[-1.3, 1.3].map(x => <mesh key={x} position={[x, .36, 0]} rotation-x={Math.PI / 2}><cylinderGeometry args={[.445, .445, 1.66, 32, 1, true, Math.PI / 2, Math.PI]} /><meshBasicMaterial color="#050507" side={THREE.DoubleSide} /></mesh>)}
+      <Box position={[0, .4, 0]} s={[1.7, .3, 1.4]}><Dark /></Box>
       {[-1, 1].map(z => (
         <group key={z}>
-          {[-1.3, 1.3].map(x => <mesh key={x} position={[x, .36, z * .9 - .05]} material={paintMat}><extrudeGeometry args={[flare, { depth: .1, bevelSize: .015, bevelThickness: .02, curveSegments: 32 }]} /></mesh>)}
-          <mesh position-z={z * .922 - .005}><extrudeGeometry args={[intake, { depth: .01, bevelEnabled: false }]} /><Dark /></mesh>
-          <Box position={[.62, 1.01, z * .91]} s={[.14, .1, .24]} material={paintMat} />
-          <Box position={[.65, .95, z * .79]} s={[.05, .04, .2]}><Dark /></Box>
-          {/* lampu depan: housing, DRL, lensa projector */}
-          <group position={[2.13, .59, z * .52]} rotation-y={z * .2}>
-            <Box s={[.14, .11, .36]}><Dark /></Box>
-            <Box position={[.076, .04, 0]} s={[.012, .018, .33]}><Glow c="#d9e6ff" /></Box>
-            {[-.08, .08].map(o => <mesh key={o} position={[.07, -.015, o]}><sphereGeometry args={[.032, 16, 16]} /><Glow c="#bcd4ff" i={1.6} /></mesh>)}
-          </group>
-          <Box position={[-2.23, .8, z * .45]} s={[.04, .07, .5]}><Glow c="#ff1430" i={3} /></Box>
-          {[.4, .56].map(o => <mesh key={o} position={[-2.2, .36, z * o]} rotation-z={Math.PI / 2}><cylinderGeometry args={[.065, .065, .16, 24, 1, true]} /><meshStandardMaterial color="#aaa" metalness={1} roughness={.2} side={THREE.DoubleSide} /></mesh>)}
-          {kit && <Box position={[0, .22, z * .9]} s={[1.68, .07, .14]}><Carbon /></Box>}
+          <mesh geometry={geo['rail' + z]} material={paintMat} />
+          {[-1.3, 1.3].map(c => <mesh key={c} geometry={geo[`lip${c}${z}`]} material={paintMat} />)}
+          <Box position={[-.6, .56, z * (sideW(-.6) - .006)]} rotation-z={-.45} s={[.34, .1, .02]}><Dark /></Box>
+          <Box position={[.66, 1, z * .88]} s={[.14, .09, .22]} material={paintMat} />
+          <Box position={[.68, .94, z * .78]} s={[.05, .035, .16]}><Dark /></Box>
+          <Box position={[2.25, .535, z * .4]} s={[.02, .075, .3]}><Dark /></Box>
+          <Box position={[2.262, .562, z * .4]} s={[.012, .016, .28]}><Glow c="#dbe7ff" i={drl} /></Box>
+          {[.33, .47].map(o => <mesh key={o} position={[2.258, .522, z * o]}><sphereGeometry args={[.027, 12, 12]} /><Glow c="#cfe0ff" i={head === 'High Beam' ? 7 : 0} /></mesh>)}
+          <Box position={[-2.258, .78, z * .42]} s={[.02, .06, .46]}><Glow c="#ff1430" i={tail ? 3.5 : 0} /></Box>
+          {[.38, .54].map(o => <mesh key={o} position={[-2.25, .44, z * o]} rotation-z={Math.PI / 2}><cylinderGeometry args={[.055, .055, .1, 20, 1, true]} /><meshStandardMaterial color="#bbb" metalness={1} roughness={.2} side={THREE.DoubleSide} /></mesh>)}
+          {kit && <Box position={[0, .23, z * .84]} s={[1.66, .06, .13]}><Carbon /></Box>}
         </group>
       ))}
-      <Box position={[2.22, .4, 0]} s={[.04, .13, .9]}><Dark /></Box>
-      {kit && <Box position={[2.16, .24, 0]} s={[.32, .04, 1.55]}><Carbon /></Box>}
-      {wing === 'Stock' && <Box position={[-2.08, .98, 0]} s={[.16, .04, 1.3]} material={paintMat} />}
-      {wing === 'Ducktail' && <mesh position-z={-.68} material={paintMat}><extrudeGeometry args={[duck, { depth: 1.36, bevelSize: .01, bevelThickness: .02 }]} /></mesh>}
-      {wing === 'GT Wing' && (
+      <Box position={[2.25, .4, 0]} s={[.02, .1, .8]}><Dark /></Box>
+      {kit && <Box position={[2.15, .27, 0]} s={[.32, .035, 1.5]}><Carbon /></Box>}
+      {spoiler === 'Stock' && <Box position={[-2.08, 1, 0]} s={[.15, .035, 1.25]} material={paintMat} />}
+      {spoiler === 'Ducktail' && <mesh position-z={-.68} material={paintMat}><extrudeGeometry args={[duck, { depth: 1.36, bevelSize: .01, bevelThickness: .02 }]} /></mesh>}
+      {spoiler === 'GT Wing' && (
         <group position={[-1.95, 1.3, 0]}>
-          <mesh position-z={-.85}><extrudeGeometry args={[foil, { depth: 1.7, bevelEnabled: false }]} /><Carbon /></mesh>
+          <mesh position-z={-.85}><extrudeGeometry args={[wing, { depth: 1.7, bevelEnabled: false }]} /><Carbon /></mesh>
           {[-.85, .85].map(z => <Box key={z} position={[0, .01, z]} s={[.42, .2, .025]}><Carbon /></Box>)}
-          {[-.5, .5].map(z => <Box key={z} position={[.03, -.17, z]} rotation-z={-.15} s={[.08, .36, .03]}><Dark /></Box>)}
+          {[-.5, .5].map(z => <Box key={z} position={[.03, -.16, z]} rotation-z={-.15} s={[.08, .34, .03]}><Dark /></Box>)}
         </group>
       )}
     </group>
   )
 }
+export default memo(ProceduralCar)

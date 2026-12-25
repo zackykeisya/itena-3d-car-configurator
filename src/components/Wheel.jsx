@@ -1,4 +1,5 @@
-import { useMemo } from 'react'
+import { memo } from 'react'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import * as THREE from 'three'
 import { brushed, tread } from '../utils/textures.js'
 
@@ -10,34 +11,39 @@ const drilled = (() => {
 })()
 const caliper = new THREE.Shape().absarc(0, 0, .235, -.7, .7).absarc(0, 0, .14, .7, -.7, true)
 
-export default function Wheel({ style, color }) {
-  const metal = useMemo(() => new THREE.MeshStandardMaterial({ metalness: .9, roughness: .5, roughnessMap: brushed }), [])
-  metal.color.set(color)
-  metal.roughness = color === '#17171a' ? 1 : .5
-  const dish = style === '5-Spoke Deep Dish'
-  const face = dish ? .035 : .11
-  const spokes = style === 'Mesh Racing'
-    ? Array.from({ length: 10 }, (_, i) => [-.38, .38].map(t => ({ a: i / 10 * Math.PI * 2, t, w: .018 }))).flat()
-    : Array.from({ length: dish ? 5 : 16 }, (_, i) => ({ a: i / (dish ? 5 : 16) * Math.PI * 2, t: 0, w: dish ? .065 : .022 }))
+const cache = {}
+const once = (k, f) => (cache[k] ??= f())
+const metalFor = c => once(c, () => new THREE.MeshStandardMaterial({ color: c, metalness: .9, roughness: c === '#17171a' ? 1 : .5, roughnessMap: brushed }))
+// semua jari-jari digabung jadi satu geometry (1 draw call per roda)
+const spokesFor = style => once(style, () => {
+  const mesh = style === 'Mesh Racing', dish = style === '5-Spoke Deep Dish', n = mesh ? 10 : dish ? 5 : 16
+  const list = []
+  for (let i = 0; i < n; i++) for (const t of mesh ? [-.38, .38] : [0]) {
+    const g = new THREE.BoxGeometry(mesh ? .018 : dish ? .065 : .022, mesh ? .21 : .2, .025)
+    g.translate(0, mesh ? .1 : .085, 0).rotateZ(t).translate(0, .05, dish ? .035 : .11).rotateZ(i / n * Math.PI * 2)
+    list.push(g)
+  }
+  return mergeGeometries(list)
+})
+const drilledGeo = new THREE.ExtrudeGeometry(drilled, { depth: .025, bevelEnabled: false })
+const caliperGeo = new THREE.ExtrudeGeometry(caliper, { depth: .055, bevelEnabled: false })
+
+function Wheel({ style, color }) {
+  const metal = metalFor(color), dish = style === '5-Spoke Deep Dish', face = dish ? .035 : .11
   return (
-    <group>
-      <mesh rotation-x={Math.PI / 2} castShadow>
-        <latheGeometry args={[tireProfile, 64]} />
+    <group dispose={null}>
+      <mesh rotation-x={Math.PI / 2}>
+        <latheGeometry args={[tireProfile, 48]} />
         <meshStandardMaterial color="#111114" roughness={.85} bumpMap={tread} bumpScale={2} side={THREE.DoubleSide} />
       </mesh>
-      <mesh rotation-x={Math.PI / 2} material={metal}><cylinderGeometry args={[.255, .255, .26, 48, 1, true]} /></mesh>
-      <mesh position-z={.13} material={metal}><torusGeometry args={[.247, dish ? .022 : .015, 12, 48]} /></mesh>
-      <mesh position-z={-.04}><extrudeGeometry args={[drilled, { depth: .025, bevelEnabled: false }]} /><meshStandardMaterial color="#b8b8bd" metalness={.9} roughness={.6} roughnessMap={brushed} /></mesh>
-      <mesh position-z={-.02}><extrudeGeometry args={[caliper, { depth: .055, bevelEnabled: false }]} /><meshStandardMaterial color="#ff9a0a" metalness={.4} roughness={.3} /></mesh>
-      {spokes.map((s, i) => (
-        <group key={style + i} rotation-z={s.a}>
-          <group position={[0, .05, face]} rotation-z={s.t}>
-            <mesh position-y={s.t ? .1 : .085} material={metal}><boxGeometry args={[s.w, s.t ? .21 : .2, .025]} /></mesh>
-          </group>
-        </group>
-      ))}
-      <mesh position-z={face} rotation-x={Math.PI / 2} material={metal}><cylinderGeometry args={[.075, .085, .05, 32]} /></mesh>
-      {[0, 1, 2, 3, 4].map(i => <mesh key={i} position={[Math.cos(i * 1.2566) * .048, Math.sin(i * 1.2566) * .048, face + .035]}><sphereGeometry args={[.012, 10, 10]} /><meshStandardMaterial color="#ddd" metalness={1} roughness={.2} /></mesh>)}
+      <mesh rotation-x={Math.PI / 2} material={metal}><cylinderGeometry args={[.255, .255, .26, 40, 1, true]} /></mesh>
+      <mesh position-z={.13} material={metal}><torusGeometry args={[.247, dish ? .022 : .015, 10, 40]} /></mesh>
+      <mesh position-z={-.04} geometry={drilledGeo}><meshStandardMaterial color="#b8b8bd" metalness={.9} roughness={.6} /></mesh>
+      <mesh position-z={-.02} geometry={caliperGeo}><meshStandardMaterial color="#ff9a0a" metalness={.4} roughness={.3} /></mesh>
+      <mesh geometry={spokesFor(style)} material={metal} />
+      <mesh position-z={face} rotation-x={Math.PI / 2} material={metal}><cylinderGeometry args={[.075, .085, .05, 24]} /></mesh>
+      <mesh position-z={face + .035}><torusGeometry args={[.048, .011, 8, 5]} /><meshStandardMaterial color="#ddd" metalness={1} roughness={.2} /></mesh>
     </group>
   )
 }
+export default memo(Wheel)
