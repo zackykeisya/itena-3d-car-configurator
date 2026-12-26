@@ -14,3 +14,7 @@ Buka alamat yang muncul (biasanya http://localhost:5173). `npm run build` untuk 
 ## Performa
 Default "Hemat": render hanya saat ada perubahan, tanpa pantulan lantai dan post-processing.
 Nyalakan "Ultra" di Panel Lampu untuk bloom dan lantai reflektif.
+
+## Model GLB
+Salin keempat file ke `public/models/` (nama persis, lihat `src/data/models.js`). Pintu dipecah otomatis menurut posisi;
+ubah angka `door`, `eye`, `axle` di file itu bila perlu. Jika file tidak ada, bodi prosedural dipakai.

@@ -8,8 +8,8 @@ const Dim = ({ a, b, tick }) => (
   </>
 )
 
-export default function FitmentOverlay({ car, s, ok, track }) {
-  const h = car.wb / 2, drop = s.ride / 800, z = track + .2
+export default function FitmentOverlay({ car, s, ok, track, h }) {
+  const drop = s.ride / 800, z = track + .2
   return (
     <group>
       {[-h, h].map(x => (

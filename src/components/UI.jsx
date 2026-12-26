@@ -47,11 +47,13 @@ export default function UI({ s, set, back, glb }) {
                 <Group key={k} title={title}>{list.map(v => <button key={v} className={chip(s.interior[k] === v)} onClick={() => set('interior', { ...s.interior, [k]: v })}>{v}</button>)}</Group>
               ))}
             </>}
-            {!glb && <Group title="Pintu">
+            <Group title="Pintu">
               <button className={chip(s.doors.left)} onClick={() => set('doors', { ...s.doors, left: !s.doors.left })}>Buka Pintu Kiri</button>
               <button className={chip(s.doors.right)} onClick={() => set('doors', { ...s.doors, right: !s.doors.right })}>Buka Pintu Kanan</button>
               <button className={chip(false)} onClick={() => set('doors', { left: false, right: false })}>Tutup Semua</button>
-            </Group>}
+            </Group>
+            {glb && <button className={`w-full ${chip(s.hideWheels)}`} onClick={() => set('hideWheels', !s.hideWheels)}>Sembunyikan Roda Overlay</button>}
+            {glb && tab !== 'Fitment' && <p className="text-[11px] text-white/50">Model GLB: warna body, warna jok (kecuali RX-7) dan ambient berlaku. Velg, spoiler, body kit, setir dan trim hanya untuk model prosedural.</p>}
             <button className={`flex w-full items-center justify-center gap-2 ${chip(s.cad)}`} onClick={() => set('cad', !s.cad)}><ScanLine size={15} />Overlay Fitment (Wireframe & Dimensi)</button>
             <button className={`flex w-full items-center justify-center gap-2 ${chip(s.spin)}`} onClick={() => set('spin', !s.spin)}><RotateCw size={15} />Putar otomatis</button>
           </div>
