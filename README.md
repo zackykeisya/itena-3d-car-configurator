@@ -17,6 +17,6 @@ Nyalakan "Ultra" di Panel Lampu untuk bloom dan lantai reflektif.
 
 ## Model GLB
 Mazda: `2002_mazda_rx-7_spirit_r_type_a_fd.glb` (Mazda RX-7 Spirit R Type A 2002), pintu dari node `DoorL4`/`DoorR4`.
-Tiga mobil lain masih dipotong menurut posisi. Logo ada di `public/brand/`.
+Supra: `94_toyota_supra.glb` (pintu dari tulang rig). R34: `02_nissan_skyline_r34_gt-r.glb` dan Civic: pintu dipotong menurut posisi. Logo ada di `public/brand/`.
 Salin keempat file ke `public/models/` (nama persis, lihat `src/data/models.js`). Pintu dipecah otomatis menurut posisi;
 ubah angka `door`, `eye`, `axle` di file itu bila perlu. jika gagal dimuat, muncul pesan error.

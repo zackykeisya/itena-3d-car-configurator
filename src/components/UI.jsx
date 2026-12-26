@@ -54,7 +54,7 @@ export default function UI({ s, set, back, glb }) {
               <button className={chip(false)} onClick={() => set('doors', { left: false, right: false })}>Tutup Semua</button>
             </Group>
             {glb && <button className={`w-full ${chip(s.hideWheels)}`} onClick={() => set('hideWheels', !s.hideWheels)}>Sembunyikan Roda Overlay</button>}
-            {glb && tab !== 'Fitment' && <p className="text-[11px] text-white/50">Warna jok tidak berlaku di RX-7. Velg terlihat jika roda overlay ditampilkan.</p>}
+            {glb && tab !== 'Fitment' && <p className="text-[11px] text-white/50">Warna jok tidak berlaku di RX-7 dan R34. Velg terlihat jika roda overlay ditampilkan.</p>}
             <button className={`flex w-full items-center justify-center gap-2 ${chip(s.cad)}`} onClick={() => set('cad', !s.cad)}><ScanLine size={15} />Overlay Fitment (Wireframe & Dimensi)</button>
             <button className={`flex w-full items-center justify-center gap-2 ${chip(s.spin)}`} onClick={() => set('spin', !s.spin)}><RotateCw size={15} />Putar otomatis</button>
           </div>

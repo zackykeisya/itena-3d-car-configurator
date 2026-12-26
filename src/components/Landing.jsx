@@ -1,6 +1,6 @@
 const features = [
   ['Real-time Fitment', 'Ubah ride height, offset, dan camber, lalu status clearance langsung berubah.'],
-  ['Preset Merk/Model/Tahun', 'Pilih Supra, Civic Type R, RX-7, atau GT-R dengan batas clearance masing-masing.'],
+  ['Preset Merk/Model/Tahun', 'Pilih Supra MK4, Civic Type R, RX-7, atau Skyline GT-R R34 dengan batas clearance masing-masing.'],
   ['Simulasi Lampu & Velg', 'Coba tiga model velg, warna cat, headlight, dan under glow.'],
 ]
 export default function Landing({ start }) {

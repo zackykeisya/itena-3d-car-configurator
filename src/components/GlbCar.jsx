@@ -4,6 +4,7 @@ import { useGLTF } from '@react-three/drei'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { SEATS, AMBIENT } from '../data/cars.js'
+import { specGloss } from '../utils/specGloss.js'
 import { carbonMap } from '../utils/textures.js'
 
 const PARTS = ['body', 'wheels', 'left', 'right']
@@ -32,7 +33,7 @@ function build(scene, spec) {
   const planes = shape.map(([x, y], i) => { const [u, w] = shape[(i + 1) % shape.length], A = y - w, B = u - x; return [A, B, -(A * x + B * y)] })
   const isWheel = (x, y, z) => Math.abs(z) > half * .55 && spec.axle.some(a => Math.hypot(x - a * L, y - spec.r * L) < spec.r * L * 1.01)
   const sideOf = (y, z) => Math.abs(z) > half * (y > belt ? .45 : .6) ? (z < 0 ? 2 : 3) : 0
-  const buckets = PARTS.map(() => new Map()), mats = new Map(), v = new THREE.Vector3()
+  const buckets = PARTS.map(() => new Map()), mats = new Map(), v = new THREE.Vector3(), skin = new THREE.Matrix4(), skinN = new THREE.Matrix3()
   let meshes = 0, tris = 0, hingeZ = 0
   scene.traverse(o => {
     if (!o.isMesh) return
@@ -40,17 +41,28 @@ function build(scene, spec) {
     const M = N.clone().multiply(o.matrixWorld), flip = M.determinant() < 0, nm = new THREE.Matrix3().getNormalMatrix(M)
     const src = o.geometry, P = src.attributes.position, idx = src.index
     if (!src.attributes.normal) src.computeVertexNormals()
-    const verts = [] // [x, y, z, nx, ny, nz, u, v]
-    for (let i = 0; i < P.count; i++) {
-      const rec = v.fromBufferAttribute(P, i).applyMatrix4(M).toArray()
-      v.fromBufferAttribute(src.attributes.normal, i).applyMatrix3(nm).normalize().toArray(rec, 3)
-      rec.push(src.attributes.uv ? src.attributes.uv.getX(i) : 0, src.attributes.uv ? src.attributes.uv.getY(i) : 0)
-      rec.id = i; verts.push(rec)
-    }
-    const lists = [[], [], [], []]
     let chain = ''
     for (let p = o; p; p = p.parent) chain += p.name + ' '
-    const fixed = spec.nodes && (spec.nodes.left.test(chain) ? 2 : spec.nodes.right.test(chain) ? 3 : spec.nodes.wheel.test(chain) ? 1 : 0)
+    const partOf = name => spec.nodes.left.test(name) ? 2 : spec.nodes.right.test(name) ? 3 : spec.nodes.wheel.test(name) ? 1 : 0
+    const verts = [] // [x, y, z, nx, ny, nz, u, v]
+    for (let i = 0; i < P.count; i++) {
+      v.fromBufferAttribute(P, i)
+      let normalM = nm, bone = chain
+      if (o.isSkinnedMesh) { // skin kaku: satu tulang dominan per titik
+        const si = src.attributes.skinIndex, sw = src.attributes.skinWeight
+        let best = 0; for (let d = 1; d < 4; d++) if (sw.getComponent(i, d) > sw.getComponent(i, best)) best = d
+        const j = si.getComponent(i, best)
+        bone = o.skeleton.bones[j].name
+        o.applyBoneTransform(i, v)
+        skin.multiplyMatrices(o.skeleton.bones[j].matrixWorld, o.skeleton.boneInverses[j]).multiply(o.bindMatrix).premultiply(o.bindMatrixInverse).premultiply(M)
+        normalM = skinN.getNormalMatrix(skin)
+      }
+      const rec = v.applyMatrix4(M).toArray()
+      v.fromBufferAttribute(src.attributes.normal, i).applyMatrix3(normalM).normalize().toArray(rec, 3)
+      rec.push(src.attributes.uv ? src.attributes.uv.getX(i) : 0, src.attributes.uv ? src.attributes.uv.getY(i) : 0)
+      rec.id = i; if (spec.nodes) rec.part = partOf(bone); verts.push(rec)
+    }
+    const lists = [[], [], [], []]
     const id = rec => rec.id ?? (rec.id = verts.push(rec) - 1)
     const emit = (poly, k) => { for (let i = 1; i < poly.length - 1; i++) lists[k].push(id(poly[0]), id(poly[i]), id(poly[i + 1])) }
     const mid = (poly, n) => poly.reduce((s, p) => s + p[n], 0) / poly.length
@@ -59,10 +71,11 @@ function build(scene, spec) {
       const tri = [0, 1, 2].map(k => verts[idx ? idx.getX(i + k) : i + k])
       if (flip) [tri[1], tri[2]] = [tri[2], tri[1]]
       tris++
-      if (spec.nodes) { emit(tri, fixed); continue }
-      if (isWheel(mid(tri, 0), mid(tri, 1), mid(tri, 2))) { emit(tri, 1); continue }
+      if (spec.nodes) { emit(tri, tri[0].part); continue }
+      if (spec.wheelMat ? spec.wheelMat.test(o.material.name) : isWheel(mid(tri, 0), mid(tri, 1), mid(tri, 2))) { emit(tri, 1); continue }
       // hanya kulit samping yang dipotong mengikuti garis pintu
-      if (!tri.some(p => Math.abs(p[2]) > half * .45) || planes.some(([a, b, c]) => tri.every(p => a * p[0] + b * p[1] + c < 0))) { emit(tri, 0); continue }
+      const inner = spec.keep?.test(o.material.name) && tri.every(p => Math.abs(p[2]) < half * .72)
+      if (inner || !tri.some(p => Math.abs(p[2]) > half * .45) || planes.some(([a, b, c]) => tri.every(p => a * p[0] + b * p[1] + c < 0))) { emit(tri, 0); continue }
       let rest = tri
       for (const plane of planes) {
         const [inside, outside] = cut(rest, plane)
@@ -100,12 +113,16 @@ function build(scene, spec) {
     if (spec.paint.test(m.name)) m.map = null
   }
   if (import.meta.env.DEV) console.info(`[GLB ${spec.file}] mesh: ${meshes} -> ${parts.flat().length}, segitiga: ${tris}`)
-  return { parts, mats: [...mats.values()], half, hingeZ: (hingeZ || half * .8) * .97 }
+  return { parts, mats: [...mats.values()], half, hingeZ: spec.hinge ? spec.hinge[1] * L : (hingeZ || half * .8) * .97 }
 }
 
-// cache satu entri: render React yang diulang tidak memotong mesh dua kali
-let last
-const buildOnce = (scene, spec) => (last?.scene === scene ? last : (last = { scene, car: build(scene, spec) })).car
+// cache per model: potongan pintu, material klon, dan lebar bodi dipakai ulang saat ganti mobil
+const cache = new Map()
+const buildOnce = (scene, spec) => {
+  let hit = cache.get(spec.file)
+  if (hit?.scene !== scene) cache.set(spec.file, hit = { scene, car: build(scene, spec) })
+  return hit.car
+}
 
 function Hinge({ side, open, at, children }) {
   const ref = useRef(), invalidate = useThree(s => s.invalidate)
@@ -121,10 +138,9 @@ function Hinge({ side, open, at, children }) {
 }
 
 export default function GlbCar({ spec, onGlb, doors, interior, paint, tail, ride, lit, inside, kit }) {
-  const { scene } = useGLTF(spec.url, false, false)
+  const { scene } = useGLTF(spec.url, false, false, specGloss)
   const invalidate = useThree(s => s.invalidate)
   const car = useMemo(() => buildOnce(scene, spec), [scene, spec])
-  useEffect(() => () => { car.parts.flat().forEach(p => p.geometry.dispose()); car.mats.forEach(m => m.dispose()) }, [car])
   useEffect(() => { onGlb({ ...spec, half: car.half }); invalidate(); return () => onGlb(false) }, [car, spec, onGlb, invalidate])
   useEffect(() => {
     for (const m of car.mats) {
@@ -136,15 +152,15 @@ export default function GlbCar({ spec, onGlb, doors, interior, paint, tail, ride
     invalidate()
   }, [car, spec, paint, interior.seat, tail, inside, invalidate])
   const meshes = i => car.parts[i].map((p, k) => <mesh key={k} geometry={p.geometry} material={p.material} dispose={null} />)
-  const L = spec.len, [rear, low] = spec.door[0].map(v => v * L), x = spec.door[1][0] * L, h = spec.belt * L - low
+  const L = spec.len, [rear, low] = spec.door[0].map(v => v * L), x = spec.door[1][0] * L, pivot = spec.hinge ? spec.hinge[0] * L : x, h = spec.belt * L - low
   const [jz, jd] = spec.jamb || [.66, .12]
   return (
     <group>
       {meshes(1)}
       <group position-y={ride / 800}>
         {meshes(0)}
-        <Hinge side={-1} open={doors.left} at={[x, 0, -car.hingeZ]}>{meshes(2)}</Hinge>
-        <Hinge side={1} open={doors.right} at={[x, 0, car.hingeZ]}>{meshes(3)}</Hinge>
+        <Hinge side={-1} open={doors.left} at={[pivot, 0, -car.hingeZ]}>{meshes(2)}</Hinge>
+        <Hinge side={1} open={doors.right} at={[pivot, 0, car.hingeZ]}>{meshes(3)}</Hinge>
         {[-1, 1].map(side => (
           <group key={side} position-z={side * car.half * jz}>
             {/* kusen dan sill matte gelap di balik pintu */}
