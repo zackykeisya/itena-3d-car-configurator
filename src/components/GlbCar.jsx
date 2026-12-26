@@ -4,8 +4,21 @@ import { useGLTF } from '@react-three/drei'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { SEATS, AMBIENT } from '../data/cars.js'
+import { carbonMap } from '../utils/textures.js'
 
 const PARTS = ['body', 'wheels', 'left', 'right']
+const DOOR_ANGLE = 42
+
+// potong poligon dengan satu garis; hasil: [bagian dalam, bagian luar]
+function cut(poly, [a, b, c]) {
+  const inside = [], outside = []
+  poly.forEach((p, i) => {
+    const q = poly[(i + 1) % poly.length], dp = a * p[0] + b * p[1] + c, dq = a * q[0] + b * q[1] + c
+    ;(dp >= 0 ? inside : outside).push(p)
+    if ((dp >= 0) !== (dq >= 0)) { const k = dp / (dp - dq), m = p.map((v, n) => v + (q[n] - v) * k); inside.push(m); outside.push(m) }
+  })
+  return [inside, outside]
+}
 
 // Normalisasi, lalu pecah segitiga menurut posisinya (GLB tidak punya node pintu) dan gabung per material
 function build(scene, spec) {
@@ -14,48 +27,59 @@ function build(scene, spec) {
   const N = new THREE.Matrix4().makeScale(L / (box.max.z - box.min.z), L / (box.max.z - box.min.z), L / (box.max.z - box.min.z)).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2))
   const b = box.clone().applyMatrix4(N), c = b.getCenter(new THREE.Vector3())
   N.premultiply(new THREE.Matrix4().makeTranslation(-c.x, -b.min.y, -c.z))
-  const half = (b.max.z - b.min.z) / 2, [rear, front, low, top] = spec.door.map(v => v * L)
-  const where = (x, y, z) => {
-    if (Math.abs(z) > half * .55 && spec.axle.some(a => Math.hypot(x - a * L, y - spec.r * L) < spec.r * L * 1.01)) return 1
-    if (x > rear && x < front && y > low && y < top && Math.abs(z) > half * (y > spec.belt * L ? .45 : .6)) return z < 0 ? 2 : 3
-    return 0
-  }
+  const half = (b.max.z - b.min.z) / 2, belt = spec.belt * L
+  const shape = spec.door.map(([x, y]) => [x * L, y * L])
+  const planes = shape.map(([x, y], i) => { const [u, w] = shape[(i + 1) % shape.length], A = y - w, B = u - x; return [A, B, -(A * x + B * y)] })
+  const isWheel = (x, y, z) => Math.abs(z) > half * .55 && spec.axle.some(a => Math.hypot(x - a * L, y - spec.r * L) < spec.r * L * 1.01)
+  const sideOf = (y, z) => Math.abs(z) > half * (y > belt ? .45 : .6) ? (z < 0 ? 2 : 3) : 0
   const buckets = PARTS.map(() => new Map()), mats = new Map(), v = new THREE.Vector3()
-  let meshes = 0, tris = 0
+  let meshes = 0, tris = 0, hingeZ = 0
   scene.traverse(o => {
     if (!o.isMesh) return
     meshes++
-    const M = N.clone().multiply(o.matrixWorld), flip = M.determinant() < 0
+    const M = N.clone().multiply(o.matrixWorld), flip = M.determinant() < 0, nm = new THREE.Matrix3().getNormalMatrix(M)
     const src = o.geometry, P = src.attributes.position, idx = src.index
-    const g = new THREE.BufferGeometry()
-    const world = new Float32Array(P.count * 3)
-    for (let i = 0; i < P.count; i++) v.fromBufferAttribute(P, i).applyMatrix4(M).toArray(world, i * 3)
-    const lists = [[], [], [], []], n = idx ? idx.count : P.count
-    for (let i = 0; i < n; i += 3) {
-      const t = [0, 1, 2].map(k => idx ? idx.getX(i + k) : i + k)
-      const mid = k => (world[t[0] * 3 + k] + world[t[1] * 3 + k] + world[t[2] * 3 + k]) / 3
-      if (flip) [t[1], t[2]] = [t[2], t[1]]
-      lists[where(mid(0), mid(1), mid(2))].push(...t)
-      tris++
-    }
-    g.setAttribute('position', new THREE.BufferAttribute(world, 3))
-    const nm = new THREE.Matrix3().getNormalMatrix(M)
     if (!src.attributes.normal) src.computeVertexNormals()
-    const nor = new Float32Array(P.count * 3), uv = new Float32Array(P.count * 2)
+    const verts = [] // [x, y, z, nx, ny, nz, u, v]
     for (let i = 0; i < P.count; i++) {
-      v.fromBufferAttribute(src.attributes.normal, i).applyMatrix3(nm).normalize().toArray(nor, i * 3)
-      if (src.attributes.uv) { uv[i * 2] = src.attributes.uv.getX(i); uv[i * 2 + 1] = src.attributes.uv.getY(i) }
+      const rec = v.fromBufferAttribute(P, i).applyMatrix4(M).toArray()
+      v.fromBufferAttribute(src.attributes.normal, i).applyMatrix3(nm).normalize().toArray(rec, 3)
+      rec.push(src.attributes.uv ? src.attributes.uv.getX(i) : 0, src.attributes.uv ? src.attributes.uv.getY(i) : 0)
+      rec.id = i; verts.push(rec)
+    }
+    const lists = [[], [], [], []]
+    const id = rec => rec.id ?? (rec.id = verts.push(rec) - 1)
+    const emit = (poly, k) => { for (let i = 1; i < poly.length - 1; i++) lists[k].push(id(poly[0]), id(poly[i]), id(poly[i + 1])) }
+    const mid = (poly, n) => poly.reduce((s, p) => s + p[n], 0) / poly.length
+    const n = idx ? idx.count : P.count
+    for (let i = 0; i < n; i += 3) {
+      const tri = [0, 1, 2].map(k => verts[idx ? idx.getX(i + k) : i + k])
+      if (flip) [tri[1], tri[2]] = [tri[2], tri[1]]
+      tris++
+      if (isWheel(mid(tri, 0), mid(tri, 1), mid(tri, 2))) { emit(tri, 1); continue }
+      // hanya kulit samping yang dipotong mengikuti garis pintu
+      if (!tri.some(p => Math.abs(p[2]) > half * .45) || planes.some(([a, b, c]) => tri.every(p => a * p[0] + b * p[1] + c < 0))) { emit(tri, 0); continue }
+      let rest = tri
+      for (const plane of planes) {
+        const [inside, outside] = cut(rest, plane)
+        if (outside.length > 2) emit(outside, 0)
+        rest = inside
+        if (rest.length < 3) break
+      }
+      if (rest.length > 2) emit(rest, sideOf(mid(rest, 1), mid(rest, 2)))
     }
     if (!mats.has(o.material.uuid)) mats.set(o.material.uuid, o.material.clone())
     lists.forEach((list, k) => {
       if (!list.length) return
       const map = new Map(), index = list.map(i => map.get(i) ?? (map.set(i, map.size), map.size - 1))
       const part = new THREE.BufferGeometry()
-      for (const [name, arr, size] of [['position', world, 3], ['normal', nor, 3], ['uv', uv, 2]]) {
+      for (const [name, at, size] of [['position', 0, 3], ['normal', 3, 3], ['uv', 6, 2]]) {
         const out = new Float32Array(map.size * size)
-        map.forEach((to, from) => { for (let d = 0; d < size; d++) out[to * size + d] = arr[from * size + d] })
+        map.forEach((to, from) => { for (let d = 0; d < size; d++) out[to * size + d] = verts[from][at + d] })
         part.setAttribute(name, new THREE.BufferAttribute(out, size))
       }
+      // engsel: titik kulit terluar di tepi depan pintu
+      if (k > 1) map.forEach((_, i) => { const p = verts[i]; if (p[0] > shape[1][0] - .05 * L && p[1] < belt) hingeZ = Math.max(hingeZ, Math.abs(p[2])) })
       part.setIndex(index)
       const key = o.material.uuid
       if (!buckets[k].has(key)) buckets[k].set(key, [])
@@ -68,17 +92,22 @@ function build(scene, spec) {
   }))
   for (const m of mats.values()) {
     if (m.transmission > 0) { m.transmission = 0; m.transparent = true; m.opacity = .35; m.depthWrite = false } // transmission = render dua kali
-    if (spec.paint.test(m.name)) { m.side = THREE.DoubleSide; m.map = null }
+    m.side = THREE.DoubleSide // sisi dalam pintu tidak boleh kosong
+    if (spec.paint.test(m.name)) m.map = null
   }
   if (import.meta.env.DEV) console.info(`[GLB ${spec.file}] mesh: ${meshes} -> ${parts.flat().length}, segitiga: ${tris}`)
-  return { parts, mats: [...mats.values()], half }
+  return { parts, mats: [...mats.values()], half, hingeZ: (hingeZ || half * .8) * .97 }
 }
+
+// cache satu entri: render React yang diulang tidak memotong mesh dua kali
+let last
+const buildOnce = (scene, spec) => (last?.scene === scene ? last : (last = { scene, car: build(scene, spec) })).car
 
 function Hinge({ side, open, at, children }) {
   const ref = useRef(), invalidate = useThree(s => s.invalidate)
   useEffect(() => invalidate(), [open, invalidate])
   useFrame((_, dt) => {
-    const goal = open ? side * THREE.MathUtils.degToRad(52) : 0, r = ref.current.rotation
+    const goal = open ? side * THREE.MathUtils.degToRad(DOOR_ANGLE) : 0, r = ref.current.rotation
     if (r.y === goal) return
     r.y = THREE.MathUtils.damp(r.y, goal, 6, Math.min(dt, .033))
     if (Math.abs(r.y - goal) < .002) r.y = goal
@@ -87,29 +116,40 @@ function Hinge({ side, open, at, children }) {
   return <group ref={ref} position={at}><group position={[-at[0], 0, -at[2]]}>{children}</group></group>
 }
 
-export default function GlbCar({ spec, onGlb, doors, interior, paint, tail, ride, lit }) {
+export default function GlbCar({ spec, onGlb, doors, interior, paint, tail, ride, lit, inside, kit }) {
   const { scene } = useGLTF(spec.url, false, false)
   const invalidate = useThree(s => s.invalidate)
-  const car = useMemo(() => build(scene, spec), [scene, spec])
+  const car = useMemo(() => buildOnce(scene, spec), [scene, spec])
   useEffect(() => () => { car.parts.flat().forEach(p => p.geometry.dispose()); car.mats.forEach(m => m.dispose()) }, [car])
   useEffect(() => { onGlb({ ...spec, half: car.half }); invalidate(); return () => onGlb(false) }, [car, spec, onGlb, invalidate])
   useEffect(() => {
     for (const m of car.mats) {
       if (spec.paint.test(m.name)) { m.color.set(paint); m.metalness = .7; m.roughness = .25; if ('clearcoat' in m) m.clearcoat = 1 }
       else if (spec.seat?.test(m.name)) m.color.set(SEATS[interior.seat][0])
+      if (spec.paint.test(m.name)) m.side = inside ? THREE.FrontSide : THREE.DoubleSide // cat luar tidak tembus ke kokpit
       else if (/red_?glass|glass_?red|lightingRed/i.test(m.name)) { m.emissive.set('#ff1020'); m.emissiveIntensity = tail ? 1.6 : 0 }
     }
     invalidate()
-  }, [car, spec, paint, interior.seat, tail, invalidate])
+  }, [car, spec, paint, interior.seat, tail, inside, invalidate])
   const meshes = i => car.parts[i].map((p, k) => <mesh key={k} geometry={p.geometry} material={p.material} dispose={null} />)
-  const x = spec.door[1] * spec.len
+  const L = spec.len, [rear, low] = spec.door[0].map(v => v * L), x = spec.door[1][0] * L, h = spec.belt * L - low
   return (
     <group>
       {meshes(1)}
       <group position-y={ride / 800}>
         {meshes(0)}
-        <Hinge side={-1} open={doors.left} at={[x, 0, -car.half * .8]}>{meshes(2)}</Hinge>
-        <Hinge side={1} open={doors.right} at={[x, 0, car.half * .8]}>{meshes(3)}</Hinge>
+        <Hinge side={-1} open={doors.left} at={[x, 0, -car.hingeZ]}>{meshes(2)}</Hinge>
+        <Hinge side={1} open={doors.right} at={[x, 0, car.hingeZ]}>{meshes(3)}</Hinge>
+        {[-1, 1].map(side => (
+          <group key={side} position-z={side * car.half * .66}>
+            {/* kusen dan sill matte gelap di balik pintu */}
+            {[[(rear + x) / 2, low + .012, x - rear, .024], [rear + .012, low + h / 2, .024, h], [x - .012, low + h / 2, .024, h]].map(([px, py, w, t], i) => (
+              <mesh key={i} position={[px, py, 0]}><boxGeometry args={[w, t, car.half * .12]} /><meshStandardMaterial color="#07070a" roughness={1} /></mesh>
+            ))}
+            {kit && <mesh position={[(spec.axle[0] + spec.axle[1]) * L / 2, low, side * car.half * .17]}><boxGeometry args={[(spec.axle[1] - spec.axle[0] - 2.4 * spec.r) * L, .05, .1]} /><meshStandardMaterial map={carbonMap} metalness={.4} roughness={.35} /></mesh>}
+          </group>
+        ))}
+        {kit && <mesh position={[L / 2 - .12, low - .02, 0]}><boxGeometry args={[.26, .03, car.half * 1.5]} /><meshStandardMaterial map={carbonMap} metalness={.4} roughness={.35} /></mesh>}
         <pointLight position={[spec.eye[0] * spec.len, spec.eye[1] * spec.len, 0]} color="#e8e0ff" intensity={lit ? 1.2 : 0} distance={1.8} />
         <pointLight position={[.3, .6, 0]} color={AMBIENT[interior.ambient] || '#000'} intensity={AMBIENT[interior.ambient] ? .7 : 0} distance={1.6} />
       </group>

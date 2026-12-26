@@ -17,4 +17,4 @@ Nyalakan "Ultra" di Panel Lampu untuk bloom dan lantai reflektif.
 
 ## Model GLB
 Salin keempat file ke `public/models/` (nama persis, lihat `src/data/models.js`). Pintu dipecah otomatis menurut posisi;
-ubah angka `door`, `eye`, `axle` di file itu bila perlu. Jika file tidak ada, bodi prosedural dipakai.
+ubah angka `door`, `eye`, `axle` di file itu bila perlu. jika gagal dimuat, muncul pesan error.
