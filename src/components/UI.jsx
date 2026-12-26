@@ -60,7 +60,7 @@ export default function UI({ s, set, back, glb }) {
           </div>
         )}
       </aside>
-      <div className="absolute bottom-4 right-4 z-10 rounded-full bg-white px-5 py-1.5 text-lg font-black text-black sm:bottom-8 sm:right-8">itena.</div>
+      <img src="/brand/lockup.png" alt="itena." className="pointer-events-none absolute bottom-4 right-4 z-10 h-9 rounded-lg sm:bottom-8 sm:right-8" />
     </>
   )
 }

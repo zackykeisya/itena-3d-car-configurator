@@ -48,6 +48,9 @@ function build(scene, spec) {
       rec.id = i; verts.push(rec)
     }
     const lists = [[], [], [], []]
+    let chain = ''
+    for (let p = o; p; p = p.parent) chain += p.name + ' '
+    const fixed = spec.nodes && (spec.nodes.left.test(chain) ? 2 : spec.nodes.right.test(chain) ? 3 : spec.nodes.wheel.test(chain) ? 1 : 0)
     const id = rec => rec.id ?? (rec.id = verts.push(rec) - 1)
     const emit = (poly, k) => { for (let i = 1; i < poly.length - 1; i++) lists[k].push(id(poly[0]), id(poly[i]), id(poly[i + 1])) }
     const mid = (poly, n) => poly.reduce((s, p) => s + p[n], 0) / poly.length
@@ -56,6 +59,7 @@ function build(scene, spec) {
       const tri = [0, 1, 2].map(k => verts[idx ? idx.getX(i + k) : i + k])
       if (flip) [tri[1], tri[2]] = [tri[2], tri[1]]
       tris++
+      if (spec.nodes) { emit(tri, fixed); continue }
       if (isWheel(mid(tri, 0), mid(tri, 1), mid(tri, 2))) { emit(tri, 1); continue }
       // hanya kulit samping yang dipotong mengikuti garis pintu
       if (!tri.some(p => Math.abs(p[2]) > half * .45) || planes.some(([a, b, c]) => tri.every(p => a * p[0] + b * p[1] + c < 0))) { emit(tri, 0); continue }
@@ -79,7 +83,7 @@ function build(scene, spec) {
         part.setAttribute(name, new THREE.BufferAttribute(out, size))
       }
       // engsel: titik kulit terluar di tepi depan pintu
-      if (k > 1) map.forEach((_, i) => { const p = verts[i]; if (p[0] > shape[1][0] - .05 * L && p[1] < belt) hingeZ = Math.max(hingeZ, Math.abs(p[2])) })
+      if (k > 1) map.forEach((_, i) => { const p = verts[i]; if (p[0] > shape[1][0] - .05 * L && p[0] < shape[1][0] + .03 * L && p[1] < belt) hingeZ = Math.max(hingeZ, Math.abs(p[2])) })
       part.setIndex(index)
       const key = o.material.uuid
       if (!buckets[k].has(key)) buckets[k].set(key, [])
@@ -127,12 +131,13 @@ export default function GlbCar({ spec, onGlb, doors, interior, paint, tail, ride
       if (spec.paint.test(m.name)) { m.color.set(paint); m.metalness = .7; m.roughness = .25; if ('clearcoat' in m) m.clearcoat = 1 }
       else if (spec.seat?.test(m.name)) m.color.set(SEATS[interior.seat][0])
       if (spec.paint.test(m.name)) m.side = inside ? THREE.FrontSide : THREE.DoubleSide // cat luar tidak tembus ke kokpit
-      else if (/red_?glass|glass_?red|lightingRed/i.test(m.name)) { m.emissive.set('#ff1020'); m.emissiveIntensity = tail ? 1.6 : 0 }
+      else if (/red_?glass|glass_?red|lightingRed|GlassNormal_Red/i.test(m.name)) { m.emissive.set('#ff1020'); m.emissiveIntensity = tail ? 1.6 : 0 }
     }
     invalidate()
   }, [car, spec, paint, interior.seat, tail, inside, invalidate])
   const meshes = i => car.parts[i].map((p, k) => <mesh key={k} geometry={p.geometry} material={p.material} dispose={null} />)
   const L = spec.len, [rear, low] = spec.door[0].map(v => v * L), x = spec.door[1][0] * L, h = spec.belt * L - low
+  const [jz, jd] = spec.jamb || [.66, .12]
   return (
     <group>
       {meshes(1)}
@@ -141,12 +146,16 @@ export default function GlbCar({ spec, onGlb, doors, interior, paint, tail, ride
         <Hinge side={-1} open={doors.left} at={[x, 0, -car.hingeZ]}>{meshes(2)}</Hinge>
         <Hinge side={1} open={doors.right} at={[x, 0, car.hingeZ]}>{meshes(3)}</Hinge>
         {[-1, 1].map(side => (
-          <group key={side} position-z={side * car.half * .66}>
+          <group key={side} position-z={side * car.half * jz}>
             {/* kusen dan sill matte gelap di balik pintu */}
             {[[(rear + x) / 2, low + .012, x - rear, .024], [rear + .012, low + h / 2, .024, h], [x - .012, low + h / 2, .024, h]].map(([px, py, w, t], i) => (
-              <mesh key={i} position={[px, py, 0]}><boxGeometry args={[w, t, car.half * .12]} /><meshStandardMaterial color="#07070a" roughness={1} /></mesh>
+              <mesh key={i} position={[px, py, 0]}><boxGeometry args={[w, t, car.half * jd]} /><meshStandardMaterial color="#07070a" roughness={1} /></mesh>
             ))}
-            {kit && <mesh position={[(spec.axle[0] + spec.axle[1]) * L / 2, low, side * car.half * .17]}><boxGeometry args={[(spec.axle[1] - spec.axle[0] - 2.4 * spec.r) * L, .05, .1]} /><meshStandardMaterial map={carbonMap} metalness={.4} roughness={.35} /></mesh>}
+            {/* weatherstrip karet di tepi bukaan (sill, pilar belakang, depan) */}
+            {[[(rear + x) / 2, low + .03, x - rear - .05, .012], [rear + .03, low + h / 2, .012, h - .04], [x - .03, low + h / 2, .012, h - .04]].map(([px, py, w, t], i) => (
+              <mesh key={`w${i}`} position={[px, py, side * car.half * jd / 2]}><boxGeometry args={[w, t, .012]} /><meshStandardMaterial color="#121214" roughness={.55} /></mesh>
+            ))}
+            {kit && <mesh position={[(spec.axle[0] + spec.axle[1]) * L / 2, low, side * car.half * (.83 - jz)]}><boxGeometry args={[(spec.axle[1] - spec.axle[0] - 2.4 * spec.r) * L, .05, .1]} /><meshStandardMaterial map={carbonMap} metalness={.4} roughness={.35} /></mesh>}
           </group>
         ))}
         {kit && <mesh position={[L / 2 - .12, low - .02, 0]}><boxGeometry args={[.26, .03, car.half * 1.5]} /><meshStandardMaterial map={carbonMap} metalness={.4} roughness={.35} /></mesh>}

@@ -2,7 +2,7 @@
 export const CARS = {
   supra: { name: 'Toyota GR Supra 2023', wb: 2.47, minRide: -40, maxPoke: 20, maxCamber: 4 },
   civic: { name: 'Honda Civic Type R 2024', wb: 2.73, minRide: -30, maxPoke: 15, maxCamber: 3 },
-  rx7: { name: 'Mazda RX-7 FD 1999', wb: 2.43, minRide: -35, maxPoke: 18, maxCamber: 3.5 },
+  rx7: { name: 'Mazda RX-7 Spirit R Type A 2002', wb: 2.43, minRide: -35, maxPoke: 18, maxCamber: 3.5 },
   gtr: { name: 'Nissan GT-R R35 2024', wb: 2.78, minRide: -45, maxPoke: 25, maxCamber: 4 },
 }
 export const PAINTS = { 'Gunmetal Purple': '#4b3a66', 'Midnight Blue': '#14265c', 'Satin Black': '#141418', 'Racing Red': '#a80f1c', 'Pearl White': '#e8e6ee' }
